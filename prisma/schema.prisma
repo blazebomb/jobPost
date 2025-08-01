@@ -1,0 +1,103 @@
+// Prisma client config: generates JS client for database access
+generator client {
+  provider = "prisma-client-js"
+  output   = "../app/generated/prisma"
+}
+
+// Database source: PostgreSQL connection (URL is in .env file)
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+//
+// ---------- Authentication Models (from NextAuth or similar) ----------
+//
+
+model Account {
+  id                String  @id @default(cuid()) // Unique account ID
+  userId            String  // Connects to User model (foreign key)
+  type              String  // Type of account (e.g., oauth)
+  provider          String  // e.g., "github", "google"
+  providerAccountId String  // ID from the provider
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  // Relationship: one account belongs to one user
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId]) // Ensures no duplicate provider accounts
+}
+
+model Session {
+  id           String   @id @default(cuid()) // Session ID
+  sessionToken String   @unique              // Token for validating session
+  userId       String                         // Foreign key to User
+  expires      DateTime
+
+  // Relationship: session belongs to a user
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token]) // Unique combo to verify email
+}
+
+//
+// ------------------ Main App Models ------------------
+//
+
+model User {
+  id              String         @id @default(cuid())  // Unique user ID
+  name            String?
+  email           String?        @unique               // One email per user
+  emailVerified   DateTime?
+  image           String?
+
+  // One user can have many:
+  accounts        Account[]
+  sessions        Session[]
+  jobs            Job[]          @relation("postedJobs")     // Jobs the user posted
+  applications    Application[]                              // Jobs the user applied to
+}
+
+model Job {
+  id             String        @id @default(cuid())      // Unique job ID
+  title          String                                   
+  company        String                                   
+  location       String
+  type           String        // e.g., full-time, part-time
+  description    String        @db.Text                  // Long job description
+  salary         String?                                  // Optional salary field
+
+  postedAt       DateTime      @default(now())           // Time of posting
+
+  postedById     String                                    // Foreign key (User ID)
+  postedBy       User          @relation("postedJobs", fields: [postedById], references: [id], onDelete: Cascade)
+  // Relationship: job belongs to a user who posted it
+
+  applications   Application[] // All applications submitted to this job
+}
+
+model Application {
+  id          String    @id @default(cuid())      // Unique application ID
+  jobId       String                              // Foreign key to Job
+  userId      String                              // Foreign key to User
+  status      String    @default("pending")       // Application status (pending, accepted, etc.)
+  appliedAt   DateTime  @default(now())           // When applied
+
+  // Relationships:
+  user        User      @relation(fields: [userId], references: [id]) // Application made by user
+  job         Job       @relation(fields: [jobId], references: [id])  // Application to job
+
+  @@unique([jobId, userId]) // Prevent same user from applying twice to the same job
+}
